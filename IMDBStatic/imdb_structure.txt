@@ -1,0 +1,70 @@
+Database Structure Dump: F:\\Coding Projects\\ReadIMDBdatabases\\DataSet\imdb.sqlite
+Generated: 2025-09-02T11:34:22.6221976+02:00
+================================================================================
+Table: name_basics
+CREATE TABLE "name_basics" ( "nconst" TEXT,"primaryName" TEXT,"birthYear" TEXT,"deathYear" TEXT,"primaryProfession" TEXT,"knownForTitles" TEXT )
+Columns:
+0: nconst TEXT
+1: primaryName TEXT
+2: birthYear TEXT
+3: deathYear TEXT
+4: primaryProfession TEXT
+5: knownForTitles TEXT
+------------------------------------------------------------
+Table: title_akas
+CREATE TABLE "title_akas" ( "titleId" TEXT,"ordering" TEXT,"title" TEXT,"region" TEXT,"language" TEXT,"types" TEXT,"attributes" TEXT,"isOriginalTitle" TEXT )
+Columns:
+0: titleId TEXT
+1: ordering TEXT
+2: title TEXT
+3: region TEXT
+4: language TEXT
+5: types TEXT
+6: attributes TEXT
+7: isOriginalTitle TEXT
+------------------------------------------------------------
+Table: title_basics
+CREATE TABLE "title_basics" ( "tconst" TEXT,"titleType" TEXT,"primaryTitle" TEXT,"originalTitle" TEXT,"isAdult" TEXT,"startYear" TEXT,"endYear" TEXT,"runtimeMinutes" TEXT,"genres" TEXT )
+Columns:
+0: tconst TEXT
+1: titleType TEXT
+2: primaryTitle TEXT
+3: originalTitle TEXT
+4: isAdult TEXT
+5: startYear TEXT
+6: endYear TEXT
+7: runtimeMinutes TEXT
+8: genres TEXT
+------------------------------------------------------------
+Table: title_crew
+CREATE TABLE "title_crew" ( "tconst" TEXT,"directors" TEXT,"writers" TEXT )
+Columns:
+0: tconst TEXT
+1: directors TEXT
+2: writers TEXT
+------------------------------------------------------------
+Table: title_episode
+CREATE TABLE "title_episode" ( "tconst" TEXT,"parentTconst" TEXT,"seasonNumber" TEXT,"episodeNumber" TEXT )
+Columns:
+0: tconst TEXT
+1: parentTconst TEXT
+2: seasonNumber TEXT
+3: episodeNumber TEXT
+------------------------------------------------------------
+Table: title_principals
+CREATE TABLE "title_principals" ( "tconst" TEXT,"ordering" TEXT,"nconst" TEXT,"category" TEXT,"job" TEXT,"characters" TEXT )
+Columns:
+0: tconst TEXT
+1: ordering TEXT
+2: nconst TEXT
+3: category TEXT
+4: job TEXT
+5: characters TEXT
+------------------------------------------------------------
+Table: title_ratings
+CREATE TABLE "title_ratings" ( "tconst" TEXT,"averageRating" TEXT,"numVotes" TEXT )
+Columns:
+0: tconst TEXT
+1: averageRating TEXT
+2: numVotes TEXT
+------------------------------------------------------------
