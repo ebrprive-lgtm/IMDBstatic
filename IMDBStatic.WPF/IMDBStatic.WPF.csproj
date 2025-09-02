@@ -9,7 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\ReadIMDBdatabases\ReadIMDBdatabases.csproj" />
+    <ProjectReference Include="..\IMDBStatic\IMDBStatic.csproj" />
   </ItemGroup>
 
 </Project>
