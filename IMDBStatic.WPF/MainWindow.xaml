@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="IMDB Episode Browser" Height="520" Width="920">
+        Title="IMDB Episode Browser" Height="520" Width="1100">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -13,18 +13,40 @@
         </Grid.RowDefinitions>
 
         <DockPanel LastChildFill="False" Margin="0 0 0 10">
-            <TextBlock Text="Series:" VerticalAlignment="Center" />
+            <TextBlock Text="Title:" VerticalAlignment="Center" />
             <ComboBox x:Name="QueryCombo" Width="420" Margin="6,0,0,0" IsEditable="True" StaysOpenOnEdit="True"
                       IsTextSearchEnabled="False" KeyUp="QueryCombo_KeyUp" />
-            <Button x:Name="ListEpisodesButton" Width="140" Height="32" Content="List Episodes" Click="ListEpisodesButton_Click" Margin="10,0,0,0"/>
+            <Button x:Name="ListEpisodesButton" Width="140" Height="32" Content="Load / Show" Click="ListEpisodesButton_Click" Margin="10,0,0,0"/>
             <Button x:Name="CreateIndexesButton" Width="140" Height="32" Content="Create Indexes" Click="CreateIndexesButton_Click" Margin="10,0,0,0"/>
         </DockPanel>
 
-        <ListBox x:Name="LogList" Grid.Row="1" FontFamily="Consolas" />
+        <!-- Main content split -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="1.4*" />
+            </Grid.ColumnDefinitions>
+            <GroupBox Header="Log / Episodes" Margin="0 0 6 0" Grid.Column="0">
+                <ListBox x:Name="LogList" FontFamily="Consolas" SelectionChanged="LogList_SelectionChanged" />
+            </GroupBox>
+            <GroupBox Header="Title Details" Grid.Column="1" x:Name="MoviePanel" Visibility="Collapsed">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Info" FontWeight="Bold" />
+                        <TextBlock x:Name="MovieInfoText" TextWrapping="Wrap" Margin="0,4,0,12" />
+                        <TextBlock Text="Actors / Principals" FontWeight="Bold" />
+                        <ListBox x:Name="ActorsList" />
+                    </StackPanel>
+                </ScrollViewer>
+            </GroupBox>
+        </Grid>
 
         <StatusBar Grid.Row="2" Height="26">
             <StatusBarItem>
-                <TextBlock x:Name="StatusText" Text="Idle" />
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock x:Name="StatusText" Text="Idle" Margin="0,0,8,0" />
+                    <ProgressBar x:Name="SearchProgress" Width="120" Height="14" IsIndeterminate="True" Visibility="Collapsed" />
+                </StackPanel>
             </StatusBarItem>
         </StatusBar>
     </Grid>

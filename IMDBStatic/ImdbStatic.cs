@@ -888,9 +888,13 @@ namespace IMDBStatic
                 using var tx = conn.BeginTransaction();
                 var commands = new[]
                 {
+                    // Existing indexes
                     "CREATE INDEX IF NOT EXISTS idx_title_basics_tconst_primaryTitle_titleType ON title_basics (tconst, primaryTitle, titleType)",
                     "CREATE INDEX IF NOT EXISTS idx_title_basics_tconst_primaryTitle ON title_basics (tconst, primaryTitle)",
-                    "CREATE INDEX IF NOT EXISTS idx_title_episode_tconst_parentTconst ON title_episode (tconst, parentTconst)"
+                    "CREATE INDEX IF NOT EXISTS idx_title_episode_tconst_parentTconst ON title_episode (tconst, parentTconst)",
+                    // Additional indexes to speed principals/name lookups
+                    "CREATE INDEX IF NOT EXISTS idx_title_principals_tconst_nconst ON title_principals (tconst, nconst)",
+                    "CREATE INDEX IF NOT EXISTS idx_name_basics_primaryName ON name_basics (primaryName)"
                 };
                 foreach (var sql in commands)
                 {

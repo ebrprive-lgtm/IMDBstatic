@@ -20,9 +20,11 @@ namespace IMDBStatic.WPF
 
         private readonly ObservableCollection<string> _suggestions = new();
         private CancellationTokenSource? _suggestCts;
-        private const int SuggestDebounceMs = 300; // slight increase
+        private const int SuggestDebounceMs = 300;
         private string _lastShownText = string.Empty;
         private bool _dbConfigured;
+        private readonly Dictionary<string, ImdbEpisode> _episodeIndex = new(StringComparer.OrdinalIgnoreCase);
+        private ImdbTitleInfo? _currentSeries;
 
         public MainWindow()
         {
@@ -39,10 +41,10 @@ namespace IMDBStatic.WPF
                 try
                 {
                     IMDB.UseDatabase(DbPath);
-                    IMDB.SetEpisodeLoadingMode(EpisodeLoadingMode.Lazy); // better UX for big series
+                    IMDB.SetEpisodeLoadingMode(EpisodeLoadingMode.Lazy);
                     _dbConfigured = true;
                 }
-                catch { /* swallow – UI will just show no suggestions */ }
+                catch { }
             }
         }
 
@@ -51,7 +53,7 @@ namespace IMDBStatic.WPF
             if (e.Key is Key.Up or Key.Down or Key.Left or Key.Right || Keyboard.IsKeyDown(Key.LeftCtrl) || Keyboard.IsKeyDown(Key.RightCtrl))
                 return;
             var current = QueryCombo.Text;
-            if (current == _lastShownText) return; // no change
+            if (current == _lastShownText) return;
             StartSuggestionPipeline(current);
         }
 
@@ -72,34 +74,25 @@ namespace IMDBStatic.WPF
                     await Dispatcher.InvokeAsync(() => { if (_suggestions.Count > 0) _suggestions.Clear(); QueryCombo.IsDropDownOpen = false; });
                     return;
                 }
-                await Task.Delay(SuggestDebounceMs, ct); // debounce
-                // If user changed text during debounce, abort early
+                await Task.Delay(SuggestDebounceMs, ct);
                 var liveText = await Dispatcher.InvokeAsync(() => QueryCombo.Text);
                 if (!string.Equals(originalText, liveText, StringComparison.Ordinal)) return;
 
                 TryConfigureDatabase();
                 if (!_dbConfigured) return;
 
+                await Dispatcher.InvokeAsync(() => { StatusText.Text = "Searching..."; SearchProgress.Visibility = Visibility.Visible; });
+
                 List<string> displayResults = new();
 
                 await Task.Run(() =>
                 {
                     ct.ThrowIfCancellationRequested();
-
-                    // If looks like tconst, just propose that (and maybe title) for speed.
                     if (originalText.StartsWith("tt", StringComparison.OrdinalIgnoreCase))
                     {
                         if (IMDB.TryGet(originalText, out var info) && !info.IsMissing)
                         {
-                            if (IsSeries(info))
-                            {
-                                displayResults.Add(BuildDisplay(info));
-                            }
-                            else
-                            {
-                                // still show raw tconst so user can press enter
-                                displayResults.Add(info.TConst);
-                            }
+                            displayResults.Add(BuildDisplay(info));
                         }
                         else
                         {
@@ -107,32 +100,19 @@ namespace IMDBStatic.WPF
                         }
                         return;
                     }
-
-                    // Title search -> get candidate tconsts (paged)
                     IReadOnlyList<string> tconsts;
-                    try
-                    {
-                        tconsts = IMDB.SearchTitlesPaged(originalText, 0, 80); // grab first 80
-                    }
-                    catch
-                    {
-                        return; // swallow errors for UI responsiveness
-                    }
+                    try { tconsts = IMDB.SearchTitlesPaged(originalText, 0, 80); }
+                    catch { return; }
                     if (tconsts.Count == 0) return;
-
-                    // Preload to reduce connection churn
                     IMDB.Preload(tconsts);
-
                     foreach (var tc in tconsts)
                     {
                         if (!IMDB.TryGet(tc, out var info) || info.IsMissing) continue;
-                        //if (!IsSeries(info)) continue; // only series in UI
                         displayResults.Add(BuildDisplay(info));
-                        if (displayResults.Count >= 25) break; // limit list shown
+                        if (displayResults.Count >= 25) break;
                     }
                 }, ct);
 
-                // Ensure text still same before updating UI
                 liveText = await Dispatcher.InvokeAsync(() => QueryCombo.Text);
                 if (!string.Equals(originalText, liveText, StringComparison.Ordinal)) return;
 
@@ -146,64 +126,86 @@ namespace IMDBStatic.WPF
             }
             catch (OperationCanceledException) { }
             catch { }
+            finally
+            {
+                await Dispatcher.InvokeAsync(() => { StatusText.Text = "Idle"; SearchProgress.Visibility = Visibility.Collapsed; });
+            }
         }
 
         private static bool IsSeries(ImdbTitleInfo info) => info.TitleType is string tt && (tt.Equals("tvSeries", StringComparison.OrdinalIgnoreCase) || tt.Equals("tvMiniSeries", StringComparison.OrdinalIgnoreCase));
         private static string BuildDisplay(ImdbTitleInfo info)
         {
-            // We do not have years in ImdbTitleInfo; just show primary + tconst
             var title = info.PrimaryTitle ?? info.OriginalTitle ?? info.TConst;
             return $"{title} [{info.TConst}]";
         }
 
-        private void ListEpisodesButton_Click(object sender, RoutedEventArgs e)
+        private async void ListEpisodesButton_Click(object sender, RoutedEventArgs e)
         {
             QueryCombo.IsEnabled = false;
             ListEpisodesButton.IsEnabled = false;
-            StatusText.Text = "Loading episodes...";
+            StatusText.Text = "Loading...";
+            SearchProgress.Visibility = Visibility.Visible;
             _suggestCts?.Cancel();
             try
             {
                 LogList.Items.Clear();
+                _episodeIndex.Clear();
+                _currentSeries = null;
+                MoviePanel.Visibility = Visibility.Collapsed;
+                ActorsList.Items.Clear();
+                MovieInfoText.Text = string.Empty;
+
                 TryConfigureDatabase();
                 if (!_dbConfigured) { Log("Database not found."); return; }
                 var raw = QueryCombo.Text.Trim();
-                if (string.IsNullOrWhiteSpace(raw)) { Log("Enter series."); return; }
+                if (string.IsNullOrWhiteSpace(raw)) { Log("Enter title."); return; }
                 string? tconst = ExtractTConst(raw);
 
                 if (tconst == null)
                 {
-                    // search for first matching series
                     var found = IMDB.SearchTitlesPaged(raw, 0, 40);
                     if (found.Count > 0)
                     {
                         foreach (var c in found)
                         {
-                            if (IMDB.TryGet(c, out var info) && !info.IsMissing && IsSeries(info)) { tconst = c; break; }
+                            if (IMDB.TryGet(c, out var info) && !info.IsMissing) { tconst = c; break; }
                         }
                     }
                 }
-                if (tconst == null) { Log("Series not found."); return; }
-                Log($"Series tconst: {tconst}");
+                if (tconst == null) { Log("Title not found."); return; }
+                Log($"tconst: {tconst}");
 
-                // Load series (lazy episodes maybe) then ensure episodes
-                var series = IMDB.Get(tconst);
-                series = IMDB.EnsureEpisodes(tconst);
-                if (series.Episodes.Count == 0)
+                var infoObj = IMDB.Get(tconst);
+
+                if (IsSeries(infoObj))
                 {
-                    Log("No episodes found.");
-                    return;
+                    infoObj = IMDB.EnsurePrincipals(tconst); // load principals for series-level info
+                    ShowTitleInfo(infoObj); // show series info while episodes load
+                    _currentSeries = infoObj = IMDB.EnsureEpisodes(tconst);
+                    Log("Detected series; listing episodes (click an episode to view details)...");
+                    if (infoObj.Episodes.Count == 0)
+                    {
+                        Log("No episodes found.");
+                        return;
+                    }
+                    int count = 0;
+                    foreach (var ep in infoObj.Episodes)
+                    {
+                        var season = ParseInt(ep.SeasonNumber);
+                        var episode = ParseInt(ep.EpisodeNumber);
+                        var epTitle = ep.Data.PrimaryTitle ?? ep.Data.OriginalTitle ?? ep.Data.TConst;
+                        var line = $"S{season:00}E{episode:00} {epTitle}";
+                        _episodeIndex[line] = ep;
+                        Log(line);
+                        count++;
+                    }
+                    Log($"Total episodes: {count}");
                 }
-                int count = 0;
-                foreach (var ep in series.Episodes)
+                else
                 {
-                    var season = ParseInt(ep.SeasonNumber);
-                    var episode = ParseInt(ep.EpisodeNumber);
-                    var title = ep.Data.PrimaryTitle ?? ep.Data.OriginalTitle ?? ep.Data.TConst;
-                    Log($"S{season:00}E{episode:00} {title}");
-                    count++;
+                    infoObj = IMDB.EnsurePrincipals(tconst);
+                    ShowTitleInfo(infoObj);
                 }
-                Log($"Total episodes: {count}");
             }
             catch (Exception ex)
             {
@@ -214,6 +216,35 @@ namespace IMDBStatic.WPF
                 QueryCombo.IsEnabled = true;
                 ListEpisodesButton.IsEnabled = true;
                 StatusText.Text = "Idle";
+                SearchProgress.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void ShowTitleInfo(ImdbTitleInfo info)
+        {
+            try
+            {
+                var title = info.PrimaryTitle ?? info.OriginalTitle ?? info.TConst;
+                MovieInfoText.Text = $"Title: {title}\nType: {info.TitleType}\nRating: {info.AverageRating ?? "-"} ({info.NumVotes ?? "?"} votes)";
+                ActorsList.Items.Clear();
+                if (info.Principals.Count > 0)
+                {
+                    foreach (var p in info.Principals.Take(60))
+                    {
+                        var name = p.Person.PrimaryName ?? p.Person.NConst;
+                        var role = string.IsNullOrWhiteSpace(p.Category) ? p.Job : p.Category;
+                        ActorsList.Items.Add($"{name} - {role}");
+                    }
+                }
+                else
+                {
+                    ActorsList.Items.Add("No principals loaded.");
+                }
+                MoviePanel.Visibility = Visibility.Visible;
+            }
+            catch (Exception ex)
+            {
+                Log("Info render error: " + ex.Message);
             }
         }
 
@@ -223,6 +254,7 @@ namespace IMDBStatic.WPF
             if (!_dbConfigured) { Log("Database not found."); return; }
             CreateIndexesButton.IsEnabled = false;
             StatusText.Text = "Creating indexes...";
+            SearchProgress.Visibility = Visibility.Visible;
             try
             {
                 await Task.Run(() => IMDB.CreateIndexes());
@@ -236,6 +268,24 @@ namespace IMDBStatic.WPF
             {
                 CreateIndexesButton.IsEnabled = true;
                 StatusText.Text = "Idle";
+                SearchProgress.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void LogList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+        {
+            if (_currentSeries == null) return;
+            var selected = LogList.SelectedItem as string;
+            if (string.IsNullOrWhiteSpace(selected)) return;
+            if (!_episodeIndex.TryGetValue(selected, out var ep)) return;
+            try
+            {
+                var epInfo = IMDB.EnsurePrincipals(ep.Data.TConst);
+                ShowTitleInfo(epInfo);
+            }
+            catch (Exception ex)
+            {
+                Log("Episode load error: " + ex.Message);
             }
         }
 
