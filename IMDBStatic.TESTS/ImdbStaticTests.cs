@@ -2,8 +2,15 @@ using Microsoft.Data.Sqlite;
 
 namespace IMDBStatic.TESTS;
 
+[Collection("IMDBState")] // serialize due to IMDB.ResetForTests + global static mutations
 public class ImdbStaticTests
 {
+    public ImdbStaticTests()
+    {
+        // Ensure clean static state before each test instance
+        IMDB.ResetForTests();
+    }
+
     private string CreateTempDb()
     {
         var path = Path.GetTempFileName();
@@ -127,6 +134,58 @@ INSERT INTO title_episode VALUES ('tt0011','tt00001','1','2');";
         }
         finally
         {
+            try { System.IO.File.Delete(path); } catch { }
+        }
+    }
+
+    [Fact]
+    public void LazyLoading_Series_Has_No_Episodes_Until_Ensured()
+    {
+        // Arrange
+        var path = Path.GetTempFileName();
+        using (var conn = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path }.ToString()))
+        {
+            conn.Open();
+            using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = @"CREATE TABLE title_basics (tconst TEXT PRIMARY KEY, primaryTitle TEXT, originalTitle TEXT, titleType TEXT);
+CREATE TABLE title_episode (tconst TEXT, parentTconst TEXT, seasonNumber TEXT, episodeNumber TEXT);";
+                cmd.ExecuteNonQuery();
+            }
+            using (var cmd = conn.CreateCommand())
+            {
+                // Use numeric-only tconst values to satisfy validation (tt + digits)
+                cmd.CommandText = @"INSERT INTO title_basics VALUES ('tt1000001','Series Title','Series Title','tvSeries');
+INSERT INTO title_basics VALUES ('tt1000010','Ep1','Ep1','tvEpisode');
+INSERT INTO title_basics VALUES ('tt1000011','Ep2','Ep2','tvEpisode');
+INSERT INTO title_episode VALUES ('tt1000010','tt1000001','1','1');
+INSERT INTO title_episode VALUES ('tt1000011','tt1000001','1','2');";
+                cmd.ExecuteNonQuery();
+            }
+        }
+
+        var originalMode = typeof(IMDB).GetField("_episodeLoadingMode", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null);
+        try
+        {
+            IMDB.SetEpisodeLoadingMode(EpisodeLoadingMode.Lazy);
+            IMDB.UseDatabase(path);
+
+            // Initial get should not include episodes
+            var series = IMDB.Get("tt1000001");
+            series.Episodes.Should().BeEmpty("lazy mode defers episode loading");
+            series.EpisodesLoaded.Should().BeFalse();
+
+            // EnsureEpisodes should populate
+            var updated = IMDB.EnsureEpisodes("tt1000001");
+            updated.Episodes.Should().HaveCount(2);
+            updated.EpisodesLoaded.Should().BeTrue();
+            updated.Episodes[0].Data.TConst.Should().Be("tt1000010");
+            updated.Episodes[1].Data.TConst.Should().Be("tt1000011");
+        }
+        finally
+        {
+            // restore previous mode to avoid affecting other tests
+            IMDB.SetEpisodeLoadingMode((EpisodeLoadingMode)originalMode!);
             try { System.IO.File.Delete(path); } catch { }
         }
     }
